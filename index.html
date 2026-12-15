@@ -449,7 +449,7 @@
             <div class="format-info"><b>Прямоугольник</b><span>200 × 100 × 15 мм</span></div>
           </article>
           <article class="format-card">
-            <div class="format-media" data-png-src="assets/format-hex.png"><img src="assets/format-hex.svg" alt="Шестигранная плитка FIXTILE MATRIX" loading="lazy" decoding="async" /></div>
+            <div class="format-media" data-png-src="assets/format-hex.png?v=a51585a3" data-independent-png><img src="assets/format-hex.svg?v=ee28c5ee" alt="Шестигранная плитка FIXTILE MATRIX" loading="lazy" decoding="async" /></div>
             <div class="format-info"><b>HEX</b><span>125 × 108 мм</span></div>
           </article>
         </div>
@@ -551,7 +551,8 @@
 
   <script>
     // The SVG is displayed by HTML without waiting for JavaScript.
-    // Fetch and decode each detailed PNG once its SVG preview has loaded.
+    // Fetch each detailed PNG after its SVG preview loads, except for HEX:
+    // mobile SVG rendering can be slow or fail, so start its PNG independently near the viewport.
     document.querySelectorAll('.format-media[data-png-src]').forEach(media => {
       const svg = media.querySelector('img');
       if (!svg) return;
@@ -567,7 +568,10 @@
         png.decoding = 'async';
         svg.classList.add('format-svg');
 
+        let revealed = false;
         const reveal = () => {
+          if (revealed || !png.naturalWidth || !png.naturalHeight) return;
+          revealed = true;
           // Keep the SVG only during the fade. Otherwise transparency in the PNG
           // lets the old tile show through and creates a duplicate-looking image.
           media.appendChild(png);
@@ -583,8 +587,13 @@
           });
         };
 
-        // Keep SVG on screen if the PNG is unavailable or cannot decode.
-        if (typeof png.decode === 'function') {
+        // On mobile HEX, a successful load is sufficient even when Safari's
+        // optional decode() rejects. Never hide the SVG for a failed image.
+        if (media.hasAttribute('data-independent-png')) {
+          png.addEventListener('load', reveal, {once:true});
+          png.src = media.dataset.pngSrc;
+          if (png.complete && png.naturalWidth) reveal();
+        } else if (typeof png.decode === 'function') {
           png.src = media.dataset.pngSrc;
           png.decode().then(reveal).catch(() => {});
         } else {
@@ -597,6 +606,17 @@
       else {
         svg.addEventListener('load', upgradeToPng, {once:true});
         svg.addEventListener('error', upgradeToPng, {once:true});
+      }
+      if (media.hasAttribute('data-independent-png') && !requested) {
+        if ('IntersectionObserver' in window) {
+          const nearViewport = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) {
+              nearViewport.disconnect();
+              upgradeToPng();
+            }
+          }, {rootMargin:'350px'});
+          nearViewport.observe(media);
+        } else upgradeToPng();
       }
     });
 
